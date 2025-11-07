@@ -1,0 +1,41 @@
+# Build artifacts
+/target
+Cargo.lock
+
+# Logs
+/logs
+*.log
+
+# Environment files
+.env
+.env.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Database
+*.db
+*.sqlite
+
+# OSM data files (large binary files)
+data/*.osm.pbf
+data/*.bin
+data/*.cache
+
+# Test artifacts
+*.profraw
+*.profdata
+
+# OS specific
+Thumbs.db
+.DS_Store
+
+# Temporary files
+*.tmp
+*.bak
+*.pid

@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgis/postgis:15-3.3
+    container_name: turbo-postgres
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-turbo}
+      - POSTGRES_USER=${POSTGRES_USER:-turbo}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-changeme}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - turbo-network
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-turbo}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  turbo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: turbo-engine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '${REST_PORT:-8090}:8090'
+      - '${GRPC_PORT:-50051}:50051'
+    environment:
+      - REST_PORT=${REST_PORT:-8090}
+      - GRPC_PORT=${GRPC_PORT:-50051}
+      - RUST_LOG=${RUST_LOG:-info}
+      - DATABASE_URL=postgres://${POSTGRES_USER:-turbo}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-turbo}
+    volumes:
+      - ./logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:${REST_PORT:-8090}/health']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+    networks:
+      - turbo-network
+
+volumes:
+  postgres_data:
+
+networks:
+  turbo-network:
+    driver: bridge

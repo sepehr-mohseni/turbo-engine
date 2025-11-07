@@ -1,0 +1,38 @@
+# Build artifacts
+target/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Git
+.git/
+.gitignore
+
+# Documentation
+*.md
+docs/
+
+# Test files
+tests/fixtures/
+
+# CI/CD
+.github/
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Scripts (except run.sh)
+start-servers.sh
+verify-build.sh
+
+# Temporary files
+*.tmp
+*.pid
+logs/

@@ -1,0 +1,171 @@
+syntax = "proto3";
+
+package routing;
+
+service RoutingService {
+    rpc OptimizeRoutes(OptimizeRequest) returns (OptimizeResponse);
+    
+    rpc GetAlgorithms(AlgorithmsRequest) returns (AlgorithmsResponse);
+    
+    rpc ValidateRoutes(ValidateRequest) returns (ValidateResponse);
+    
+    rpc HealthCheck(HealthRequest) returns (HealthResponse);
+    
+    rpc ComputeRoute(RouteRequest) returns (RouteResponse);
+    
+    rpc ComputeMatrix(MatrixRequest) returns (MatrixResponse);
+    
+    rpc ReverseGeocode(ReverseGeocodeRequest) returns (ReverseGeocodeResponse);
+    
+    rpc GetRoutingStats(RoutingStatsRequest) returns (RoutingStatsResponse);
+}
+
+message OptimizeRequest {
+    string input_json = 1;
+    
+    Algorithm algorithm = 2;
+    
+    optional AlgorithmParams params = 3;
+    
+    bool use_routing = 4;
+    
+    bool use_ml = 5;
+}
+
+enum Algorithm {
+    ALGORITHM_UNSPECIFIED = 0;
+    NEAREST_NEIGHBOR = 1;
+    BEST_INSERTION_CHEAPEST = 2;
+    BEST_INSERTION_REGRET = 3;
+    SAVINGS_ALGORITHM = 4;
+    SWEEP_ALGORITHM = 5;
+    SOLOMON_I1 = 6;
+    LOCAL_SEARCH = 7;
+    ALNS = 8;
+    HGS = 9;
+    SIMULATED_ANNEALING = 10;
+    TABU_SEARCH = 11;
+    ADAPTIVE = 12;
+}
+
+message AlgorithmParams {
+    optional double sa_initial_temp = 1;
+    optional double sa_cooling_rate = 2;
+    optional double sa_min_temp = 3;
+    optional int32 sa_iterations_per_temp = 4;
+    
+    optional int32 ts_tabu_tenure = 5;
+    optional int32 ts_max_iterations = 6;
+    optional bool ts_aspiration_enabled = 7;
+    
+    optional int32 vns_max_iterations = 8;
+    optional int32 vns_neighborhoods = 9;
+    optional int32 vns_local_search_iterations = 10;
+    
+    optional int32 time_limit_seconds = 11;
+}
+
+message OptimizeResponse {
+    string output_json = 1;
+    
+    OptimizationMetadata metadata = 2;
+}
+
+message OptimizationMetadata {
+    string algorithm_used = 1;
+    double computation_time_seconds = 2;
+    int32 total_routes = 3;
+    int32 total_jobs_assigned = 4;
+    int32 total_jobs_unassigned = 5;
+    int64 total_cost = 6;
+    int64 total_distance = 7;
+    int64 total_duration = 8;
+}
+
+message AlgorithmsRequest {}
+
+message AlgorithmsResponse {
+    repeated AlgorithmInfo algorithms = 1;
+}
+
+message AlgorithmInfo {
+    Algorithm id = 1;
+    string name = 2;
+    string description = 3;
+    AlgorithmType type = 4;
+}
+
+enum AlgorithmType {
+    ALGORITHM_TYPE_UNSPECIFIED = 0;
+    CONSTRUCTION_HEURISTIC = 1;
+    LOCAL_SEARCH_TYPE = 2;
+    METAHEURISTIC = 3;
+    HYBRID = 4;
+}
+
+message ValidateRequest {
+    string input_json = 1;
+}
+
+message ValidateResponse {
+    bool is_valid = 1;
+    repeated string errors = 2;
+    repeated string warnings = 3;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+    string status = 1;
+    string version = 2;
+    int64 uptime_seconds = 3;
+}
+
+message Coordinate {
+    double lon = 1;
+    double lat = 2;
+}
+
+message RouteRequest {
+    Coordinate origin = 1;
+    Coordinate destination = 2;
+    optional string profile = 3;
+}
+
+message RouteResponse {
+    double distance = 1;
+    double duration = 2;
+    repeated Coordinate geometry = 3;
+}
+
+message MatrixRequest {
+    repeated Coordinate sources = 1;
+    repeated Coordinate destinations = 2;
+    optional string profile = 3;
+}
+
+message MatrixResponse {
+    repeated double distances = 1;
+    repeated double durations = 2;
+    int32 num_sources = 3;
+    int32 num_destinations = 4;
+}
+
+message ReverseGeocodeRequest {
+    double lon = 1;
+    double lat = 2;
+}
+
+message ReverseGeocodeResponse {
+    Coordinate snapped_coordinate = 1;
+    double distance_meters = 2;
+}
+
+message RoutingStatsRequest {}
+
+message RoutingStatsResponse {
+    string router_type = 1;
+    int64 total_nodes = 2;
+    int64 total_edges = 3;
+    bool is_available = 4;
+}
