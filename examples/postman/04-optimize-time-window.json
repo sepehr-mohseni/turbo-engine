@@ -1,0 +1,74 @@
+{
+  "algorithm": "NEAREST_NEIGHBOR",
+  "use_routing": false,
+  "use_ml": false,
+  "input": {
+    "jobs": [
+      {
+        "id": 1,
+        "location": [
+          51.399,
+          35.6892
+        ],
+        "location_index": 1,
+        "service": 60,
+        "delivery": [
+          4
+        ],
+        "time_windows": [
+          [
+            600,
+            1200
+          ]
+        ]
+      }
+    ],
+    "vehicles": [
+      {
+        "id": 1,
+        "profile": "car",
+        "start": [
+          51.389,
+          35.6892
+        ],
+        "start_index": 0,
+        "end": [
+          51.389,
+          35.6892
+        ],
+        "end_index": 0,
+        "capacity": [
+          12
+        ],
+        "time_window": [
+          0,
+          3600
+        ]
+      }
+    ],
+    "matrices": {
+      "car": {
+        "durations": [
+          [
+            0,
+            60
+          ],
+          [
+            60,
+            0
+          ]
+        ],
+        "distances": [
+          [
+            0,
+            600
+          ],
+          [
+            600,
+            0
+          ]
+        ]
+      }
+    }
+  }
+}

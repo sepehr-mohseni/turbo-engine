@@ -1,0 +1,693 @@
+{
+  "info": {
+    "name": "TurboEngine REST API checks",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Source-matched requests. Run core checks first, then the time-window regression probe. Routing checks require imported road data. Send response JSON and failed assertions for review."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8080",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1 - Core checks (no road data needed)",
+      "item": [
+        {
+          "name": "01 Health",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/health",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Healthy\", () => pm.expect(body.status).to.eql(\"healthy\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 Available algorithms",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/algorithms",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Nearest neighbor is available\", () => pm.expect(body.algorithms.map(a => a.id)).to.include(\"NEAREST_NEIGHBOR\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 Validate valid input",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/validate",
+            "description": "Validation takes the input object alone, without algorithm/use_routing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobs\": [\n    {\n      \"id\": 1,\n      \"location\": [\n        51.399,\n        35.6892\n      ],\n      \"location_index\": 1,\n      \"service\": 60,\n      \"delivery\": [\n        4\n      ]\n    },\n    {\n      \"id\": 2,\n      \"location\": [\n        51.409,\n        35.6892\n      ],\n      \"location_index\": 2,\n      \"service\": 60,\n      \"delivery\": [\n        4\n      ]\n    },\n    {\n      \"id\": 3,\n      \"location\": [\n        51.419,\n        35.6892\n      ],\n      \"location_index\": 3,\n      \"service\": 60,\n      \"delivery\": [\n        4\n      ]\n    }\n  ],\n  \"vehicles\": [\n    {\n      \"id\": 1,\n      \"profile\": \"car\",\n      \"start\": [\n        51.389,\n        35.6892\n      ],\n      \"start_index\": 0,\n      \"end\": [\n        51.389,\n        35.6892\n      ],\n      \"end_index\": 0,\n      \"capacity\": [\n        12\n      ],\n      \"time_window\": [\n        0,\n        3600\n      ]\n    }\n  ],\n  \"matrices\": {\n    \"car\": {\n      \"durations\": [\n        [\n          0,\n          60,\n          120,\n          180\n        ],\n        [\n          60,\n          0,\n          60,\n          120\n        ],\n        [\n          120,\n          60,\n          0,\n          60\n        ],\n        [\n          180,\n          120,\n          60,\n          0\n        ]\n      ],\n      \"distances\": [\n        [\n          0,\n          600,\n          1200,\n          1800\n        ],\n        [\n          600,\n          0,\n          600,\n          1200\n        ],\n        [\n          1200,\n          600,\n          0,\n          600\n        ],\n        [\n          1800,\n          1200,\n          600,\n          0\n        ]\n      ]\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Input is valid\", () => { pm.expect(body.is_valid).to.eql(true); pm.expect(body.errors).to.eql([]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 Basic deterministic route",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/optimize",
+            "description": "Synthetic travel matrix: depot -> 1 -> 2 -> 3 -> depot. Travel 360 seconds; service 180 seconds; final arrival 540 seconds. Cost uses travel time only with default vehicle costs.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"algorithm\": \"NEAREST_NEIGHBOR\",\n  \"use_routing\": false,\n  \"use_ml\": false,\n  \"input\": {\n    \"jobs\": [\n      {\n        \"id\": 1,\n        \"location\": [\n          51.399,\n          35.6892\n        ],\n        \"location_index\": 1,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ]\n      },\n      {\n        \"id\": 2,\n        \"location\": [\n          51.409,\n          35.6892\n        ],\n        \"location_index\": 2,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ]\n      },\n      {\n        \"id\": 3,\n        \"location\": [\n          51.419,\n          35.6892\n        ],\n        \"location_index\": 3,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ]\n      }\n    ],\n    \"vehicles\": [\n      {\n        \"id\": 1,\n        \"profile\": \"car\",\n        \"start\": [\n          51.389,\n          35.6892\n        ],\n        \"start_index\": 0,\n        \"end\": [\n          51.389,\n          35.6892\n        ],\n        \"end_index\": 0,\n        \"capacity\": [\n          12\n        ],\n        \"time_window\": [\n          0,\n          3600\n        ]\n      }\n    ],\n    \"matrices\": {\n      \"car\": {\n        \"durations\": [\n          [\n            0,\n            60,\n            120,\n            180\n          ],\n          [\n            60,\n            0,\n            60,\n            120\n          ],\n          [\n            120,\n            60,\n            0,\n            60\n          ],\n          [\n            180,\n            120,\n            60,\n            0\n          ]\n        ],\n        \"distances\": [\n          [\n            0,\n            600,\n            1200,\n            1800\n          ],\n          [\n            600,\n            0,\n            600,\n            1200\n          ],\n          [\n            1200,\n            600,\n            0,\n            600\n          ],\n          [\n            1800,\n            1200,\n            600,\n            0\n          ]\n        ]\n      }\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Successful solver response\", () => pm.expect(body.output.code).to.eql(0));",
+                  "const input = JSON.parse(pm.request.body.raw).input;",
+                  "const routes = body.output.routes;",
+                  "const assigned = routes.flatMap(r => r.steps.filter(s => s.type === \"job\").map(s => s.job));",
+                  "const unassigned = body.output.unassigned.map(j => j.id);",
+                  "pm.test(\"Every job is accounted for exactly once\", () => {",
+                  "  pm.expect([...assigned, ...unassigned].sort((a,b) => a-b)).to.eql(input.jobs.map(j => j.id).sort((a,b) => a-b));",
+                  "});",
+                  "pm.test(\"Metadata agrees with actual routes and jobs\", () => {",
+                  "  pm.expect(body.metadata.total_routes).to.eql(routes.length);",
+                  "  pm.expect(body.metadata.total_jobs_assigned).to.eql(assigned.length);",
+                  "  pm.expect(body.metadata.total_jobs_unassigned).to.eql(unassigned.length);",
+                  "  pm.expect(body.output.summary.unassigned).to.eql(unassigned.length);",
+                  "});",
+                  "pm.test(\"Assigned jobs respect capacity and skills\", () => {",
+                  "  routes.forEach(r => {",
+                  "    const vehicle = input.vehicles.find(v => v.id === r.vehicle);",
+                  "    pm.expect(vehicle, \"known vehicle\").to.exist;",
+                  "    const jobs = r.steps.filter(s => s.type === \"job\").map(s => input.jobs.find(j => j.id === s.job));",
+                  "    (vehicle.capacity || []).forEach((cap, d) => pm.expect(jobs.reduce((n,j) => n + (j.delivery?.[d] || 0), 0)).to.be.at.most(cap));",
+                  "    jobs.forEach(j => (j.skills || []).forEach(skill => pm.expect(vehicle.skills || []).to.include(skill)));",
+                  "  });",
+                  "});",
+                  "",
+                  "pm.test(\"Exact baseline route and totals\", () => {",
+                  "  pm.expect(routes.length).to.eql(1);",
+                  "  pm.expect(assigned).to.eql([1,2,3]);",
+                  "  pm.expect(unassigned).to.eql([]);",
+                  "  pm.expect(routes[0].steps.map(s => s.type)).to.eql([\"start\",\"job\",\"job\",\"job\",\"end\"]);",
+                  "  pm.expect(routes[0].steps.map(s => s.arrival)).to.eql([0,60,180,300,540]);",
+                  "  pm.expect(body.output.summary.distance).to.eql(3600);",
+                  "  pm.expect(body.output.summary.duration).to.eql(360);",
+                  "  pm.expect(body.output.summary.service).to.eql(180);",
+                  "  pm.expect(body.output.summary.cost).to.eql(360);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 Capacity forces two vehicles",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/optimize",
+            "description": "Three jobs each require 4 units. Each of two vehicles has capacity 8, so one vehicle cannot serve all jobs.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"algorithm\": \"NEAREST_NEIGHBOR\",\n  \"use_routing\": false,\n  \"use_ml\": false,\n  \"input\": {\n    \"jobs\": [\n      {\n        \"id\": 1,\n        \"location\": [\n          51.399,\n          35.6892\n        ],\n        \"location_index\": 1,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ]\n      },\n      {\n        \"id\": 2,\n        \"location\": [\n          51.409,\n          35.6892\n        ],\n        \"location_index\": 2,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ]\n      },\n      {\n        \"id\": 3,\n        \"location\": [\n          51.419,\n          35.6892\n        ],\n        \"location_index\": 3,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ]\n      }\n    ],\n    \"vehicles\": [\n      {\n        \"id\": 1,\n        \"profile\": \"car\",\n        \"start\": [\n          51.389,\n          35.6892\n        ],\n        \"start_index\": 0,\n        \"end\": [\n          51.389,\n          35.6892\n        ],\n        \"end_index\": 0,\n        \"capacity\": [\n          8\n        ],\n        \"time_window\": [\n          0,\n          3600\n        ]\n      },\n      {\n        \"id\": 2,\n        \"profile\": \"car\",\n        \"start\": [\n          51.389,\n          35.6892\n        ],\n        \"start_index\": 0,\n        \"end\": [\n          51.389,\n          35.6892\n        ],\n        \"end_index\": 0,\n        \"capacity\": [\n          8\n        ],\n        \"time_window\": [\n          0,\n          3600\n        ]\n      }\n    ],\n    \"matrices\": {\n      \"car\": {\n        \"durations\": [\n          [\n            0,\n            60,\n            120,\n            180\n          ],\n          [\n            60,\n            0,\n            60,\n            120\n          ],\n          [\n            120,\n            60,\n            0,\n            60\n          ],\n          [\n            180,\n            120,\n            60,\n            0\n          ]\n        ],\n        \"distances\": [\n          [\n            0,\n            600,\n            1200,\n            1800\n          ],\n          [\n            600,\n            0,\n            600,\n            1200\n          ],\n          [\n            1200,\n            600,\n            0,\n            600\n          ],\n          [\n            1800,\n            1200,\n            600,\n            0\n          ]\n        ]\n      }\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Successful solver response\", () => pm.expect(body.output.code).to.eql(0));",
+                  "const input = JSON.parse(pm.request.body.raw).input;",
+                  "const routes = body.output.routes;",
+                  "const assigned = routes.flatMap(r => r.steps.filter(s => s.type === \"job\").map(s => s.job));",
+                  "const unassigned = body.output.unassigned.map(j => j.id);",
+                  "pm.test(\"Every job is accounted for exactly once\", () => {",
+                  "  pm.expect([...assigned, ...unassigned].sort((a,b) => a-b)).to.eql(input.jobs.map(j => j.id).sort((a,b) => a-b));",
+                  "});",
+                  "pm.test(\"Metadata agrees with actual routes and jobs\", () => {",
+                  "  pm.expect(body.metadata.total_routes).to.eql(routes.length);",
+                  "  pm.expect(body.metadata.total_jobs_assigned).to.eql(assigned.length);",
+                  "  pm.expect(body.metadata.total_jobs_unassigned).to.eql(unassigned.length);",
+                  "  pm.expect(body.output.summary.unassigned).to.eql(unassigned.length);",
+                  "});",
+                  "pm.test(\"Assigned jobs respect capacity and skills\", () => {",
+                  "  routes.forEach(r => {",
+                  "    const vehicle = input.vehicles.find(v => v.id === r.vehicle);",
+                  "    pm.expect(vehicle, \"known vehicle\").to.exist;",
+                  "    const jobs = r.steps.filter(s => s.type === \"job\").map(s => input.jobs.find(j => j.id === s.job));",
+                  "    (vehicle.capacity || []).forEach((cap, d) => pm.expect(jobs.reduce((n,j) => n + (j.delivery?.[d] || 0), 0)).to.be.at.most(cap));",
+                  "    jobs.forEach(j => (j.skills || []).forEach(skill => pm.expect(vehicle.skills || []).to.include(skill)));",
+                  "  });",
+                  "});",
+                  "",
+                  "pm.test(\"Both vehicles used, all jobs assigned\", () => {",
+                  "  pm.expect(routes.filter(r => r.steps.some(s => s.type === \"job\")).length).to.eql(2);",
+                  "  pm.expect(assigned.length).to.eql(3);",
+                  "  pm.expect(unassigned).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 Missing skill leaves job unassigned",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/optimize",
+            "description": "Vehicle has skill 1; job 3 requires skill 99. A correct result leaves only job 3 unassigned.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"algorithm\": \"NEAREST_NEIGHBOR\",\n  \"use_routing\": false,\n  \"use_ml\": false,\n  \"input\": {\n    \"jobs\": [\n      {\n        \"id\": 1,\n        \"location\": [\n          51.399,\n          35.6892\n        ],\n        \"location_index\": 1,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ],\n        \"skills\": [\n          1\n        ]\n      },\n      {\n        \"id\": 2,\n        \"location\": [\n          51.409,\n          35.6892\n        ],\n        \"location_index\": 2,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ]\n      },\n      {\n        \"id\": 3,\n        \"location\": [\n          51.419,\n          35.6892\n        ],\n        \"location_index\": 3,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ],\n        \"skills\": [\n          99\n        ]\n      }\n    ],\n    \"vehicles\": [\n      {\n        \"id\": 1,\n        \"profile\": \"car\",\n        \"start\": [\n          51.389,\n          35.6892\n        ],\n        \"start_index\": 0,\n        \"end\": [\n          51.389,\n          35.6892\n        ],\n        \"end_index\": 0,\n        \"capacity\": [\n          12\n        ],\n        \"time_window\": [\n          0,\n          3600\n        ],\n        \"skills\": [\n          1\n        ]\n      }\n    ],\n    \"matrices\": {\n      \"car\": {\n        \"durations\": [\n          [\n            0,\n            60,\n            120,\n            180\n          ],\n          [\n            60,\n            0,\n            60,\n            120\n          ],\n          [\n            120,\n            60,\n            0,\n            60\n          ],\n          [\n            180,\n            120,\n            60,\n            0\n          ]\n        ],\n        \"distances\": [\n          [\n            0,\n            600,\n            1200,\n            1800\n          ],\n          [\n            600,\n            0,\n            600,\n            1200\n          ],\n          [\n            1200,\n            600,\n            0,\n            600\n          ],\n          [\n            1800,\n            1200,\n            600,\n            0\n          ]\n        ]\n      }\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Successful solver response\", () => pm.expect(body.output.code).to.eql(0));",
+                  "const input = JSON.parse(pm.request.body.raw).input;",
+                  "const routes = body.output.routes;",
+                  "const assigned = routes.flatMap(r => r.steps.filter(s => s.type === \"job\").map(s => s.job));",
+                  "const unassigned = body.output.unassigned.map(j => j.id);",
+                  "pm.test(\"Every job is accounted for exactly once\", () => {",
+                  "  pm.expect([...assigned, ...unassigned].sort((a,b) => a-b)).to.eql(input.jobs.map(j => j.id).sort((a,b) => a-b));",
+                  "});",
+                  "pm.test(\"Metadata agrees with actual routes and jobs\", () => {",
+                  "  pm.expect(body.metadata.total_routes).to.eql(routes.length);",
+                  "  pm.expect(body.metadata.total_jobs_assigned).to.eql(assigned.length);",
+                  "  pm.expect(body.metadata.total_jobs_unassigned).to.eql(unassigned.length);",
+                  "  pm.expect(body.output.summary.unassigned).to.eql(unassigned.length);",
+                  "});",
+                  "pm.test(\"Assigned jobs respect capacity and skills\", () => {",
+                  "  routes.forEach(r => {",
+                  "    const vehicle = input.vehicles.find(v => v.id === r.vehicle);",
+                  "    pm.expect(vehicle, \"known vehicle\").to.exist;",
+                  "    const jobs = r.steps.filter(s => s.type === \"job\").map(s => input.jobs.find(j => j.id === s.job));",
+                  "    (vehicle.capacity || []).forEach((cap, d) => pm.expect(jobs.reduce((n,j) => n + (j.delivery?.[d] || 0), 0)).to.be.at.most(cap));",
+                  "    jobs.forEach(j => (j.skills || []).forEach(skill => pm.expect(vehicle.skills || []).to.include(skill)));",
+                  "  });",
+                  "});",
+                  "",
+                  "pm.test(\"Job 3 needs unavailable skill 99\", () => {",
+                  "  pm.expect(assigned.sort((a,b) => a-b)).to.eql([1,2]);",
+                  "  pm.expect(unassigned).to.eql([3]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 Duplicate ID rejected by validation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/validate",
+            "description": "This endpoint reports validation failure with HTTP 200 and is_valid=false.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jobs\": [\n    {\n      \"id\": 1,\n      \"location\": [\n        51.399,\n        35.6892\n      ],\n      \"location_index\": 1,\n      \"service\": 60,\n      \"delivery\": [\n        4\n      ]\n    },\n    {\n      \"id\": 1,\n      \"location\": [\n        51.409,\n        35.6892\n      ],\n      \"location_index\": 2,\n      \"service\": 60,\n      \"delivery\": [\n        4\n      ]\n    },\n    {\n      \"id\": 3,\n      \"location\": [\n        51.419,\n        35.6892\n      ],\n      \"location_index\": 3,\n      \"service\": 60,\n      \"delivery\": [\n        4\n      ]\n    }\n  ],\n  \"vehicles\": [\n    {\n      \"id\": 1,\n      \"profile\": \"car\",\n      \"start\": [\n        51.389,\n        35.6892\n      ],\n      \"start_index\": 0,\n      \"end\": [\n        51.389,\n        35.6892\n      ],\n      \"end_index\": 0,\n      \"capacity\": [\n        12\n      ],\n      \"time_window\": [\n        0,\n        3600\n      ]\n    }\n  ],\n  \"matrices\": {\n    \"car\": {\n      \"durations\": [\n        [\n          0,\n          60,\n          120,\n          180\n        ],\n        [\n          60,\n          0,\n          60,\n          120\n        ],\n        [\n          120,\n          60,\n          0,\n          60\n        ],\n        [\n          180,\n          120,\n          60,\n          0\n        ]\n      ],\n      \"distances\": [\n        [\n          0,\n          600,\n          1200,\n          1800\n        ],\n        [\n          600,\n          0,\n          600,\n          1200\n        ],\n        [\n          1200,\n          600,\n          0,\n          600\n        ],\n        [\n          1800,\n          1200,\n          600,\n          0\n        ]\n      ]\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Duplicate ID is invalid\", () => {",
+                  "  pm.expect(body.is_valid).to.eql(false);",
+                  "  pm.expect(body.errors.join(\" \")).to.include(\"Duplicate job ID: 1\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 Duplicate ID rejected by optimizer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/optimize",
+            "description": "The optimizer returns HTTP 400 for the same invalid input.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"algorithm\": \"NEAREST_NEIGHBOR\",\n  \"use_routing\": false,\n  \"use_ml\": false,\n  \"input\": {\n    \"jobs\": [\n      {\n        \"id\": 1,\n        \"location\": [\n          51.399,\n          35.6892\n        ],\n        \"location_index\": 1,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ]\n      },\n      {\n        \"id\": 1,\n        \"location\": [\n          51.409,\n          35.6892\n        ],\n        \"location_index\": 2,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ]\n      },\n      {\n        \"id\": 3,\n        \"location\": [\n          51.419,\n          35.6892\n        ],\n        \"location_index\": 3,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ]\n      }\n    ],\n    \"vehicles\": [\n      {\n        \"id\": 1,\n        \"profile\": \"car\",\n        \"start\": [\n          51.389,\n          35.6892\n        ],\n        \"start_index\": 0,\n        \"end\": [\n          51.389,\n          35.6892\n        ],\n        \"end_index\": 0,\n        \"capacity\": [\n          12\n        ],\n        \"time_window\": [\n          0,\n          3600\n        ]\n      }\n    ],\n    \"matrices\": {\n      \"car\": {\n        \"durations\": [\n          [\n            0,\n            60,\n            120,\n            180\n          ],\n          [\n            60,\n            0,\n            60,\n            120\n          ],\n          [\n            120,\n            60,\n            0,\n            60\n          ],\n          [\n            180,\n            120,\n            60,\n            0\n          ]\n        ],\n        \"distances\": [\n          [\n            0,\n            600,\n            1200,\n            1800\n          ],\n          [\n            600,\n            0,\n            600,\n            1200\n          ],\n          [\n            1200,\n            600,\n            0,\n            600\n          ],\n          [\n            1800,\n            1200,\n            600,\n            0\n          ]\n        ]\n      }\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"InvalidInput error\", () => {",
+                  "  pm.expect(body.error).to.eql(\"InvalidInput\");",
+                  "  pm.expect(body.message).to.include(\"Duplicate job ID: 1\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2 - Constraint regression probe",
+      "item": [
+        {
+          "name": "09 Time window must delay service (suspected regression)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/optimize",
+            "description": "A correct schedule begins job service at or after 600 and returns at or after 720. With immediate departure it arrives at 60 and waits 540. Source inspection suggests NEAREST_NEIGHBOR ignores this window; a red assertion is a useful bug report, not malformed JSON.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"algorithm\": \"NEAREST_NEIGHBOR\",\n  \"use_routing\": false,\n  \"use_ml\": false,\n  \"input\": {\n    \"jobs\": [\n      {\n        \"id\": 1,\n        \"location\": [\n          51.399,\n          35.6892\n        ],\n        \"location_index\": 1,\n        \"service\": 60,\n        \"delivery\": [\n          4\n        ],\n        \"time_windows\": [\n          [\n            600,\n            1200\n          ]\n        ]\n      }\n    ],\n    \"vehicles\": [\n      {\n        \"id\": 1,\n        \"profile\": \"car\",\n        \"start\": [\n          51.389,\n          35.6892\n        ],\n        \"start_index\": 0,\n        \"end\": [\n          51.389,\n          35.6892\n        ],\n        \"end_index\": 0,\n        \"capacity\": [\n          12\n        ],\n        \"time_window\": [\n          0,\n          3600\n        ]\n      }\n    ],\n    \"matrices\": {\n      \"car\": {\n        \"durations\": [\n          [\n            0,\n            60\n          ],\n          [\n            60,\n            0\n          ]\n        ],\n        \"distances\": [\n          [\n            0,\n            600\n          ],\n          [\n            600,\n            0\n          ]\n        ]\n      }\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Successful solver response\", () => pm.expect(body.output.code).to.eql(0));",
+                  "const input = JSON.parse(pm.request.body.raw).input;",
+                  "const routes = body.output.routes;",
+                  "const assigned = routes.flatMap(r => r.steps.filter(s => s.type === \"job\").map(s => s.job));",
+                  "const unassigned = body.output.unassigned.map(j => j.id);",
+                  "pm.test(\"Every job is accounted for exactly once\", () => {",
+                  "  pm.expect([...assigned, ...unassigned].sort((a,b) => a-b)).to.eql(input.jobs.map(j => j.id).sort((a,b) => a-b));",
+                  "});",
+                  "pm.test(\"Metadata agrees with actual routes and jobs\", () => {",
+                  "  pm.expect(body.metadata.total_routes).to.eql(routes.length);",
+                  "  pm.expect(body.metadata.total_jobs_assigned).to.eql(assigned.length);",
+                  "  pm.expect(body.metadata.total_jobs_unassigned).to.eql(unassigned.length);",
+                  "  pm.expect(body.output.summary.unassigned).to.eql(unassigned.length);",
+                  "});",
+                  "pm.test(\"Assigned jobs respect capacity and skills\", () => {",
+                  "  routes.forEach(r => {",
+                  "    const vehicle = input.vehicles.find(v => v.id === r.vehicle);",
+                  "    pm.expect(vehicle, \"known vehicle\").to.exist;",
+                  "    const jobs = r.steps.filter(s => s.type === \"job\").map(s => input.jobs.find(j => j.id === s.job));",
+                  "    (vehicle.capacity || []).forEach((cap, d) => pm.expect(jobs.reduce((n,j) => n + (j.delivery?.[d] || 0), 0)).to.be.at.most(cap));",
+                  "    jobs.forEach(j => (j.skills || []).forEach(skill => pm.expect(vehicle.skills || []).to.include(skill)));",
+                  "  });",
+                  "});",
+                  "",
+                  "pm.test(\"Feasible job is assigned\", () => pm.expect(assigned).to.eql([1]));",
+                  "pm.test(\"Service begins within the requested window\", () => {",
+                  "  const step = routes.flatMap(r => r.steps).find(s => s.job === 1);",
+                  "  pm.expect(step, \"assigned job 1\").to.exist;",
+                  "  const serviceStart = step.arrival + step.waiting_time + step.setup;",
+                  "  pm.expect(serviceStart).to.be.at.least(600);",
+                  "  pm.expect(serviceStart).to.be.at.most(1200);",
+                  "});",
+                  "pm.test(\"Depot return includes time-window delay\", () => {",
+                  "  const end = routes.flatMap(r => r.steps).find(s => s.type === \"end\");",
+                  "  pm.expect(end.arrival).to.be.at.least(720);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3 - Optional database routing checks",
+      "item": [
+        {
+          "name": "10 Routing health",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/routing/health",
+            "description": "Initialization status alone does not prove usable road data exists."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Service initialized\", () => pm.expect(body.status).to.eql(\"available\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 Routing stats",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/routing/stats",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Service initialized\", () => pm.expect(body.is_available).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12 Route between two points",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/routing/route",
+            "description": "Requires road data covering these Tehran coordinates; replace them with locations in your imported region.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"from\": {\n    \"lon\": 51.389,\n    \"lat\": 35.6892\n  },\n  \"to\": {\n    \"lon\": 51.399,\n    \"lat\": 35.6892\n  },\n  \"profile\": \"car\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Finite nonzero route metrics\", () => {",
+                  "  [body.distance, body.duration].forEach(v => { pm.expect(v).to.be.a(\"number\"); pm.expect(Number.isFinite(v)).to.eql(true); pm.expect(v).to.be.above(0); });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13 Three-point routing matrix",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/routing/matrix",
+            "description": "Requires road data covering these coordinates. Durations need not be symmetric.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"locations\": [\n    {\n      \"lon\": 51.389,\n      \"lat\": 35.6892\n    },\n    {\n      \"lon\": 51.399,\n      \"lat\": 35.6892\n    },\n    {\n      \"lon\": 51.409,\n      \"lat\": 35.6892\n    }\n  ],\n  \"profile\": \"car\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Finite 3x3 matrices\", () => {",
+                  "  [body.distances, body.durations].forEach(matrix => {",
+                  "    pm.expect(matrix.length).to.eql(3);",
+                  "    matrix.forEach((row,i) => {",
+                  "      pm.expect(row.length).to.eql(3);",
+                  "      row.forEach((v,j) => { pm.expect(v).to.be.a(\"number\"); pm.expect(Number.isFinite(v)).to.eql(true); if (i === j) pm.expect(v).to.eql(0); else pm.expect(v).to.be.above(0); });",
+                  "    });",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "14 Snap point to road",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/routing/reverse",
+            "description": "Requires road data covering the supplied coordinate.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lon\": 51.389,\n  \"lat\": 35.6892\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Snapped point returned\", () => {",
+                  "  pm.expect(body.snapped_location.lon).to.be.a(\"number\");",
+                  "  pm.expect(body.snapped_location.lat).to.be.a(\"number\");",
+                  "  pm.expect(body.distance_meters).to.be.a(\"number\");",
+                  "  pm.expect(body.distance_meters).to.be.at.least(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

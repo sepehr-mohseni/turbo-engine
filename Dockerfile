@@ -1,8 +1,9 @@
-FROM rust:1.89-slim as builder
+FROM rust:1.89-slim-bookworm AS builder
 
 RUN apt-get update && apt-get install -y \
     pkg-config \
     libssl-dev \
+    libpq-dev \
     protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 
@@ -32,6 +33,7 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y \
     ca-certificates \
     libssl3 \
+    libpq5 \
     curl \
     lsof \
     && rm -rf /var/lib/apt/lists/*
@@ -56,6 +58,7 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD curl -f http://localhost:8090/health || exit 1
 
 ENV REST_PORT=8090
+ENV PORT=8090
 ENV GRPC_PORT=50051
 ENV RUST_LOG=info
 
